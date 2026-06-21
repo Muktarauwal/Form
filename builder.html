@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Form Builder — FormFlow</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@300;400;500;600&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0c0c10;
+    --surface: #13131a;
+    --surface2: #18181f;
+    --border: #1e1e2e;
+    --accent: #6c63ff;
+    --accent-dim: rgba(108,99,255,0.12);
+    --accent-glow: rgba(108,99,255,0.25);
+    --text: #e8e8f0;
+    --muted: #6b6b80;
+    --mono: 'DM Mono', monospace;
+    --sans: 'Inter', sans-serif;
+    --success: #34d399;
+    --error: #f87171;
+  }
+
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); min-height: 100vh; display: flex; flex-direction: column; }
+
+  /* Top bar */
+  .topbar {
+    height: 56px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 24px;
+    gap: 16px;
+    position: sticky;
+    top: 0;
+    z-index: 50;
+  }
+
+  .back-btn {
+    display: flex; align-items: center; gap: 6px;
+    color: var(--muted); font-size: 13px; cursor: pointer;
+    padding: 6px 10px; border-radius: 6px; border: none; background: none;
+    font-family: var(--sans);
+    transition: color 0.1s, background 0.1s;
+  }
+  .back-btn:hover { color: var(--text); background: var(--accent-dim); }
+
+  .topbar-title {
+    font-size: 14px; font-weight: 500;
+    display: flex; align-items: center; gap: 10px;
+  }
+
+  #form-name-input {
+    background: none; border: none; color: var(--text);
+    font-size: 14px; font-weight: 500; font-family: var(--sans);
+    outline: none; min-width: 160px;
+    border-bottom: 1px solid transparent;
+    padding-bottom: 1px;
+    transition: border-color 0.15s;
+  }
+  #form-name-input:focus { border-color: var(--accent); }
+
+  .topbar-actions { margin-left: auto; display: flex; gap: 8px; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 14px; border-radius: 7px;
+    font-size: 13px; font-weight: 500; cursor: pointer;
+    border: none; font-family: var(--sans);
+    transition: opacity 0.15s, transform 0.1s;
+  }
+  .btn:hover { opacity: 0.85; transform: translateY(-1px); }
+  .btn:active { transform: none; }
+  .btn-primary { background: var(--accent); color: #fff; box-shadow: 0 0 14px var(--accent-glow); }
+  .btn-ghost { background: var(--surface2); color: var(--muted); border: 1px solid var(--border); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+
+  /* Builder layout: 3 columns */
+  .builder {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 220px 1fr 340px;
+    overflow: hidden;
+    height: calc(100vh - 56px);
+  }
+
+  /* Left: field palette */
+  .palette {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 20px 14px;
+    overflow-y: auto;
+  }
+
+  .palette-label {
+    font-size: 10px; text-transform: uppercase; letter-spacing: 1px;
+    color: var(--muted); margin-bottom: 10px; padding: 0 6px;
+  }
+
+  .field-tile {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px; border-radius: 8px;
+    font-size: 13px; color: var(--muted);
+    cursor: pointer; margin-bottom: 4px;
+    border: 1px solid transparent;
+    transition: background 0.1s, border-color 0.1s, color 0.1s;
+    user-select: none;
+  }
+  .field-tile:hover { background: var(--accent-dim); border-color: var(--border); color: var(--text); }
+  .field-tile:active { transform: scale(0.97); }
+
+  .tile-icon {
+    width: 28px; height: 28px;
+    background: var(--surface2);
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px;
+  }
+
+  /* Center: canvas */
+  .canvas-wrap {
+    overflow-y: auto;
+    padding: 32px 40px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .canvas {
+    width: 100%;
+    max-width: 560px;
+  }
+
+  .canvas-header { margin-bottom: 28px; }
+
+  .canvas-title {
+    font-size: 22px; font-weight: 600; margin-bottom: 6px;
+    color: var(--text);
+  }
+
+  .canvas-sub { font-size: 13px; color: var(--muted); }
+
+  /* Drop zone */
+  .drop-zone {
+    min-height: 120px;
+    border: 2px dashed var(--border);
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 13px;
+    transition: border-color 0.15s, background 0.15s;
+    padding: 24px;
+    text-align: center;
+  }
+  .drop-zone.has-fields { border-style: solid; border-color: var(--border); padding: 0; display: block; min-height: unset; background: none; }
+  .drop-zone.drag-over { border-color: var(--accent); background: var(--accent-dim); }
+
+  /* Field items on canvas */
+  .canvas-field {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    margin-bottom: 10px;
+    cursor: grab;
+    position: relative;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .canvas-field:hover { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-dim); }
+  .canvas-field.selected { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+  .canvas-field.dragging { opacity: 0.4; }
+
+  .canvas-field-header {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
+  }
+
+  .drag-handle {
+    color: var(--muted); cursor: grab; font-size: 14px; opacity: 0.5;
+  }
+
+  .field-label-text { font-size: 13px; font-weight: 500; flex: 1; }
+  .field-type-tag {
+    font-family: var(--mono); font-size: 10px;
+    color: var(--muted); background: var(--surface2);
+    padding: 2px 6px; border-radius: 4px;
+  }
+  .field-required-dot {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+    display: none;
+  }
+  .field-required-dot.show { display: block; }
+
+  .field-delete {
+    background: none; border: none; color: var(--muted); cursor: pointer;
+    padding: 4px; border-radius: 4px; opacity: 0;
+    transition: opacity 0.1s, color 0.1s;
+    font-size: 14px;
+  }
+  .canvas-field:hover .field-delete { opacity: 1; }
+  .field-delete:hover { color: var(--error); }
+
+  /* Preview of field */
+  .field-preview input,
+  .field-preview textarea,
+  .field-preview select {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 13px;
+    color: var(--muted);
+    font-family: var(--sans);
+    pointer-events: none;
+    resize: none;
+  }
+  .field-preview textarea { height: 64px; }
+  .field-preview-checkbox {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; color: var(--muted);
+  }
+  .field-preview-radio { display: flex; flex-direction: column; gap: 6px; }
+  .field-preview-radio div { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+
+  /* Right: field inspector */
+  .inspector {
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 20px;
+  }
+
+  .inspector-header {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 1px;
+    color: var(--muted); margin-bottom: 16px;
+  }
+
+  .inspector-empty {
+    color: var(--muted); font-size: 13px; text-align: center; padding: 40px 0;
+  }
+
+  .insp-group { margin-bottom: 16px; }
+
+  .insp-label {
+    font-size: 11px; font-weight: 500; text-transform: uppercase;
+    letter-spacing: 0.5px; color: var(--muted); margin-bottom: 6px; display: block;
+  }
+
+  .insp-input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 9px 12px;
+    font-size: 13px;
+    color: var(--text);
+    font-family: var(--sans);
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .insp-input:focus { border-color: var(--accent); }
+
+  .insp-toggle-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 0; border-top: 1px solid var(--border);
+  }
+  .insp-toggle-label { font-size: 13px; color: var(--muted); }
+
+  .toggle { position: relative; width: 36px; height: 20px; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; background: var(--border);
+    border-radius: 20px; cursor: pointer; transition: background 0.2s;
+  }
+  .slider::before {
+    content: ''; position: absolute;
+    width: 14px; height: 14px; left: 3px; top: 3px;
+    background: #fff; border-radius: 50%; transition: transform 0.2s;
+  }
+  .toggle input:checked + .slider { background: var(--accent); }
+  .toggle input:checked + .slider::before { transform: translateX(16px); }
+
+  .insp-options { }
+  .insp-option-row {
+    display: flex; gap: 6px; margin-bottom: 6px;
+  }
+  .insp-option-row input { flex: 1; }
+  .remove-option-btn {
+    background: none; border: none; color: var(--muted); cursor: pointer;
+    font-size: 16px; padding: 0 4px;
+    transition: color 0.1s;
+  }
+  .remove-option-btn:hover { color: var(--error); }
+
+  .add-option-btn {
+    background: none; border: 1px dashed var(--border);
+    border-radius: 6px; color: var(--muted);
+    font-size: 12px; padding: 6px 12px;
+    cursor: pointer; width: 100%; margin-top: 4px;
+    font-family: var(--sans);
+    transition: border-color 0.1s, color 0.1s;
+  }
+  .add-option-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Endpoint display after save */
+  .endpoint-reveal {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-top: 20px;
+    display: none;
+  }
+  .endpoint-reveal.show { display: block; }
+  .endpoint-reveal-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+  .endpoint-url {
+    font-family: var(--mono); font-size: 12px; color: var(--accent);
+    word-break: break-all; margin-bottom: 10px;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px 18px; font-size: 13px;
+    display: flex; align-items: center; gap: 8px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    transform: translateY(80px); opacity: 0;
+    transition: transform 0.25s, opacity 0.25s; z-index: 999;
+  }
+  .toast.show { transform: none; opacity: 1; }
+  .toast-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  @media (max-width: 900px) {
+    .builder { grid-template-columns: 1fr; }
+    .palette, .inspector { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Top bar -->
+<div class="topbar">
+  <button class="back-btn" onclick="window.location.href='dashboard.html'">
+    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
+    Dashboard
+  </button>
+  <div class="topbar-title">
+    <input type="text" id="form-name-input" value="Untitled Form" placeholder="Form name…">
+  </div>
+  <div class="topbar-actions">
+    <button class="btn btn-ghost" onclick="previewForm()">Preview</button>
+    <button class="btn btn-primary" onclick="saveForm()" id="save-btn">Save form</button>
+  </div>
+</div>
+
+<!-- Builder 3-col -->
+<div class="builder">
+
+  <!-- Palette -->
+  <div class="palette">
+    <div class="palette-label">Add field</div>
+    <div class="field-tile" onclick="addField('text')">
+      <div class="tile-icon">Aa</div> Short text
+    </div>
+    <div class="field-tile" onclick="addField('textarea')">
+      <div class="tile-icon">≡</div> Long text
+    </div>
+    <div class="field-tile" onclick="addField('email')">
+      <div class="tile-icon">@</div> Email
+    </div>
+    <div class="field-tile" onclick="addField('tel')">
+      <div class="tile-icon">📞</div> Phone
+    </div>
+    <div class="field-tile" onclick="addField('number')">
+      <div class="tile-icon">##</div> Number
+    </div>
+    <div class="field-tile" onclick="addField('select')">
+      <div class="tile-icon">▾</div> Dropdown
+    </div>
+    <div class="field-tile" onclick="addField('radio')">
+      <div class="tile-icon">◉</div> Radio
+    </div>
+    <div class="field-tile" onclick="addField('checkbox')">
+      <div class="tile-icon">☑</div> Checkbox
+    </div>
+    <div class="field-tile" onclick="addField('date')">
+      <div class="tile-icon">📅</div> Date
+    </div>
+    <div class="field-tile" onclick="addField('url')">
+      <div class="tile-icon">🔗</div> URL
+    </div>
+  </div>
+
+  <!-- Canvas -->
+  <div class="canvas-wrap">
+    <div class="canvas">
+      <div class="canvas-header">
+        <div class="canvas-title" id="canvas-title">Untitled Form</div>
+        <div class="canvas-sub">Click a field type on the left to add it here.</div>
+      </div>
+
+      <div class="drop-zone" id="drop-zone">
+        <div>
+          <div style="font-size:28px; margin-bottom:8px; opacity:0.3">⊞</div>
+          Click a field type on the left to start building
+        </div>
+      </div>
+
+      <!-- Endpoint display after save -->
+      <div class="endpoint-reveal" id="endpoint-reveal">
+        <div class="endpoint-reveal-label">Your form endpoint</div>
+        <div class="endpoint-url" id="endpoint-url-display"></div>
+        <div style="font-size:12px; color:var(--muted); margin-bottom:10px">
+          Point your HTML form's <code style="color:var(--accent)">action</code> attribute to this URL with <code style="color:var(--accent)">method="POST"</code>
+        </div>
+        <button class="btn btn-ghost" style="font-size:12px; padding:6px 12px" onclick="copyEndpointUrl()">Copy URL</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Inspector -->
+  <div class="inspector">
+    <div class="inspector-header">Field settings</div>
+    <div class="inspector-empty" id="inspector-empty">
+      Select a field to configure it
+    </div>
+    <div id="inspector-body" style="display:none"></div>
+  </div>
+
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast">
+  <div class="toast-dot"></div>
+  <span id="toast-msg">Saved!</span>
+</div>
+
+<script>
+  const SUPABASE_URL = 'https://bbpmpnvuhvaemxfctcbu.supabase.co';
+  const SUPABASE_ANON_KEY = 'sb_publishable_H1l-nrYrioSg4bh9Gc5_mQ_zF8Zw6oy';
+  const { createClient } = supabase;
+  const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  let currentUser = null;
+  let fields = [];
+  let selectedFieldId = null;
+  let editingFormId = null;
+  let savedEndpointKey = null;
+  let dragSrcIdx = null;
+
+  // Auth guard + load edit form if ?edit=
+  async function init() {
+    const { data } = await sb.auth.getSession();
+    if (!data.session) { window.location.href = 'index.html'; return; }
+    currentUser = data.session.user;
+
+    const params = new URLSearchParams(window.location.search);
+    editingFormId = params.get('edit');
+    if (editingFormId) await loadExistingForm(editingFormId);
+  }
+
+  async function loadExistingForm(id) {
+    const { data } = await sb.from('forms').select('*').eq('id', id).single();
+    if (!data) return;
+    document.getElementById('form-name-input').value = data.name;
+    document.getElementById('canvas-title').textContent = data.name;
+    fields = data.fields || [];
+    savedEndpointKey = data.endpoint_key;
+    renderCanvas();
+    showEndpointReveal(data.endpoint_key);
+  }
+
+  // ── Field management ──
+  let idCounter = 0;
+  function uid() { return `f${Date.now()}${idCounter++}`; }
+
+  const FIELD_DEFAULTS = {
+    text:     { label: 'Short answer', placeholder: 'Type here…', required: false },
+    textarea: { label: 'Message', placeholder: 'Write your message…', required: false },
+    email:    { label: 'Email address', placeholder: 'you@example.com', required: true },
+    tel:      { label: 'Phone number', placeholder: '+234 000 000 0000', required: false },
+    number:   { label: 'Number', placeholder: '0', required: false },
+    select:   { label: 'Choose one', options: ['Option 1', 'Option 2', 'Option 3'], required: false },
+    radio:    { label: 'Pick an option', options: ['Option A', 'Option B'], required: false },
+    checkbox: { label: 'I agree to the terms', required: false },
+    date:     { label: 'Date', required: false },
+    url:      { label: 'Website URL', placeholder: 'https://', required: false },
+  };
+
+  function addField(type) {
+    const defaults = FIELD_DEFAULTS[type] || {};
+    const field = { id: uid(), type, ...JSON.parse(JSON.stringify(defaults)) };
+    fields.push(field);
+    renderCanvas();
+    selectField(field.id);
+    toast('Field added');
+  }
+
+  function removeField(id) {
+    fields = fields.filter(f => f.id !== id);
+    if (selectedFieldId === id) { selectedFieldId = null; renderInspector(); }
+    renderCanvas();
+  }
+
+  function selectField(id) {
+    selectedFieldId = id;
+    document.querySelectorAll('.canvas-field').forEach(el => {
+      el.classList.toggle('selected', el.dataset.id === id);
+    });
+    renderInspector();
+  }
+
+  // ── Canvas render ──
+  function renderCanvas() {
+    const zone = document.getElementById('drop-zone');
+    document.getElementById('canvas-title').textContent = document.getElementById('form-name-input').value || 'Untitled Form';
+
+    if (!fields.length) {
+      zone.className = 'drop-zone';
+      zone.innerHTML = `<div><div style="font-size:28px;margin-bottom:8px;opacity:0.3">⊞</div>Click a field type on the left to start building</div>`;
+      return;
+    }
+
+    zone.className = 'drop-zone has-fields';
+    zone.innerHTML = fields.map((f, i) => `
+      <div class="canvas-field${selectedFieldId === f.id ? ' selected' : ''}"
+           data-id="${f.id}" data-idx="${i}"
+           draggable="true"
+           onclick="selectField('${f.id}')"
+           ondragstart="onDragStart(event, ${i})"
+           ondragover="onDragOver(event, ${i})"
+           ondrop="onDrop(event, ${i})"
+           ondragend="onDragEnd()">
+        <div class="canvas-field-header">
+          <span class="drag-handle">⠿</span>
+          <span class="field-label-text">${esc(f.label)}</span>
+          <span class="field-type-tag">${f.type}</span>
+          <span class="field-required-dot${f.required ? ' show' : ''}"></span>
+          <button class="field-delete" onclick="event.stopPropagation(); removeField('${f.id}')" title="Remove">✕</button>
+        </div>
+        <div class="field-preview">${fieldPreview(f)}</div>
+      </div>
+    `).join('');
+  }
+
+  function fieldPreview(f) {
+    switch (f.type) {
+      case 'text': case 'email': case 'tel': case 'number': case 'url':
+        return `<input type="${f.type}" placeholder="${esc(f.placeholder || '')}" disabled>`;
+      case 'textarea':
+        return `<textarea placeholder="${esc(f.placeholder || '')}" disabled></textarea>`;
+      case 'date':
+        return `<input type="date" disabled>`;
+      case 'select':
+        return `<select disabled><option value="">${esc(f.placeholder || 'Select…')}</option>${(f.options||[]).map(o => `<option>${esc(o)}</option>`).join('')}</select>`;
+      case 'radio':
+        return `<div class="field-preview-radio">${(f.options||[]).map(o => `<div><input type="radio" disabled> ${esc(o)}</div>`).join('')}</div>`;
+      case 'checkbox':
+        return `<div class="field-preview-checkbox"><input type="checkbox" disabled> ${esc(f.label)}</div>`;
+      default:
+        return `<input type="text" placeholder="…" disabled>`;
+    }
+  }
+
+  // ── Inspector ──
+  function renderInspector() {
+    const empty = document.getElementById('inspector-empty');
+    const body = document.getElementById('inspector-body');
+    const f = fields.find(x => x.id === selectedFieldId);
+
+    if (!f) { empty.style.display = 'block'; body.style.display = 'none'; return; }
+    empty.style.display = 'none'; body.style.display = 'block';
+
+    const hasOptions = ['select','radio'].includes(f.type);
+    const hasPlaceholder = ['text','textarea','email','tel','number','url'].includes(f.type);
+
+    body.innerHTML = `
+      <div class="insp-group">
+        <label class="insp-label">Label</label>
+        <input class="insp-input" id="insp-label" value="${esc(f.label)}" oninput="updateField('label', this.value)">
+      </div>
+      ${hasPlaceholder ? `
+      <div class="insp-group">
+        <label class="insp-label">Placeholder</label>
+        <input class="insp-input" id="insp-placeholder" value="${esc(f.placeholder||'')}" oninput="updateField('placeholder', this.value)">
+      </div>` : ''}
+      ${hasOptions ? `
+      <div class="insp-group">
+        <label class="insp-label">Options</label>
+        <div class="insp-options" id="insp-options">
+          ${(f.options||[]).map((o, i) => `
+            <div class="insp-option-row">
+              <input class="insp-input" value="${esc(o)}" oninput="updateOption(${i}, this.value)" style="font-size:12px; padding:7px 10px">
+              <button class="remove-option-btn" onclick="removeOption(${i})">×</button>
+            </div>
+          `).join('')}
+        </div>
+        <button class="add-option-btn" onclick="addOption()">+ Add option</button>
+      </div>` : ''}
+      <div class="insp-toggle-row">
+        <span class="insp-toggle-label">Required field</span>
+        <label class="toggle">
+          <input type="checkbox" ${f.required ? 'checked' : ''} onchange="updateField('required', this.checked)">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div style="margin-top:16px">
+        <button class="btn btn-ghost" style="width:100%; justify-content:center; font-size:12px" onclick="removeField('${f.id}')">Remove field</button>
+      </div>
+    `;
+  }
+
+  function updateField(key, val) {
+    const f = fields.find(x => x.id === selectedFieldId);
+    if (!f) return;
+    f[key] = val;
+    renderCanvas();
+    // re-select to keep inspector live
+    document.querySelectorAll('.canvas-field').forEach(el => {
+      el.classList.toggle('selected', el.dataset.id === selectedFieldId);
+    });
+  }
+
+  function updateOption(i, val) {
+    const f = fields.find(x => x.id === selectedFieldId);
+    if (!f || !f.options) return;
+    f.options[i] = val;
+    renderCanvas();
+    document.querySelectorAll('.canvas-field').forEach(el => {
+      el.classList.toggle('selected', el.dataset.id === selectedFieldId);
+    });
+  }
+
+  function addOption() {
+    const f = fields.find(x => x.id === selectedFieldId);
+    if (!f) return;
+    if (!f.options) f.options = [];
+    f.options.push('New option');
+    renderInspector();
+    renderCanvas();
+  }
+
+  function removeOption(i) {
+    const f = fields.find(x => x.id === selectedFieldId);
+    if (!f || !f.options) return;
+    f.options.splice(i, 1);
+    renderInspector();
+    renderCanvas();
+  }
+
+  // ── Drag to reorder ──
+  function onDragStart(e, idx) {
+    dragSrcIdx = idx;
+    e.dataTransfer.effectAllowed = 'move';
+    e.currentTarget.classList.add('dragging');
+  }
+  function onDragOver(e, idx) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+  }
+  function onDrop(e, idx) {
+    e.preventDefault();
+    if (dragSrcIdx === null || dragSrcIdx === idx) return;
+    const moved = fields.splice(dragSrcIdx, 1)[0];
+    fields.splice(idx, 0, moved);
+    dragSrcIdx = null;
+    renderCanvas();
+    document.querySelectorAll('.canvas-field').forEach(el => {
+      el.classList.toggle('selected', el.dataset.id === selectedFieldId);
+    });
+  }
+  function onDragEnd() {
+    dragSrcIdx = null;
+    document.querySelectorAll('.canvas-field').forEach(el => el.classList.remove('dragging'));
+  }
+
+  // ── Save ──
+  async function saveForm() {
+    const name = document.getElementById('form-name-input').value.trim();
+    if (!name) return toast('Give your form a name first');
+    if (!fields.length) return toast('Add at least one field');
+
+    const btn = document.getElementById('save-btn');
+    btn.disabled = true; btn.textContent = 'Saving…';
+
+    const payload = {
+      user_id: currentUser.id,
+      name,
+      fields,
+      email_notifications: true,
+      notification_email: currentUser.email,
+    };
+
+    let result;
+    if (editingFormId) {
+      const { data, error } = await sb.from('forms').update({ name, fields, updated_at: new Date().toISOString() }).eq('id', editingFormId).select().single();
+      result = { data, error };
+    } else {
+      const { data, error } = await sb.from('forms').insert(payload).select().single();
+      result = { data, error };
+      if (data) editingFormId = data.id;
+    }
+
+    btn.disabled = false; btn.textContent = 'Save form';
+
+    if (result.error) { toast('Error: ' + result.error.message); return; }
+    savedEndpointKey = result.data.endpoint_key;
+    showEndpointReveal(savedEndpointKey);
+    toast(editingFormId ? 'Form updated!' : 'Form saved!');
+  }
+
+  function showEndpointReveal(key) {
+    const rev = document.getElementById('endpoint-reveal');
+    const url = `https://bbpmpnvuhvaemxfctcbu.supabase.co/functions/v1/handle-submission/${key}`;
+    document.getElementById('endpoint-url-display').textContent = url;
+    rev.classList.add('show');
+  }
+
+  function copyEndpointUrl() {
+    const url = document.getElementById('endpoint-url-display').textContent;
+    navigator.clipboard.writeText(url);
+    toast('URL copied!');
+  }
+
+  // ── Preview ──
+  function previewForm() {
+    const name = document.getElementById('form-name-input').value || 'Form Preview';
+    if (!fields.length) return toast('Add some fields first');
+    const html = generatePreviewHTML(name, fields);
+    const w = window.open('', '_blank');
+    w.document.write(html);
+    w.document.close();
+  }
+
+  function generatePreviewHTML(name, fields) {
+    const fieldsHtml = fields.map(f => {
+      const req = f.required ? 'required' : '';
+      const label = `<label style="display:block;font-size:13px;font-weight:500;color:#9999b3;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.4px">${esc(f.label)}${f.required ? ' <span style="color:#6c63ff">*</span>' : ''}</label>`;
+      let input = '';
+      switch(f.type) {
+        case 'textarea':
+          input = `<textarea name="${esc(f.label.toLowerCase().replace(/\s+/g,'_'))}" placeholder="${esc(f.placeholder||'')}" ${req} style="width:100%;background:#0c0c10;border:1px solid #1e1e2e;border-radius:8px;padding:10px 14px;color:#e8e8f0;font-family:inherit;font-size:14px;outline:none;resize:vertical;min-height:80px"></textarea>`;
+          break;
+        case 'select':
+          input = `<select name="${esc(f.label.toLowerCase().replace(/\s+/g,'_'))}" ${req} style="width:100%;background:#0c0c10;border:1px solid #1e1e2e;border-radius:8px;padding:10px 14px;color:#e8e8f0;font-family:inherit;font-size:14px;outline:none"><option value="">Choose…</option>${(f.options||[]).map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`;
+          break;
+        case 'radio':
+          input = (f.options||[]).map(o=>`<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#e8e8f0;margin-bottom:6px"><input type="radio" name="${esc(f.label.toLowerCase().replace(/\s+/g,'_'))}" value="${esc(o)}" ${req}> ${esc(o)}</label>`).join('');
+          break;
+        case 'checkbox':
+          input = `<label style="display:flex;align-items:center;gap:10px;font-size:13px;color:#e8e8f0"><input type="checkbox" name="${esc(f.label.toLowerCase().replace(/\s+/g,'_'))}" ${req}> ${esc(f.label)}</label>`;
+          break;
+        default:
+          input = `<input type="${f.type}" name="${esc(f.label.toLowerCase().replace(/\s+/g,'_'))}" placeholder="${esc(f.placeholder||'')}" ${req} style="width:100%;background:#0c0c10;border:1px solid #1e1e2e;border-radius:8px;padding:10px 14px;color:#e8e8f0;font-family:inherit;font-size:14px;outline:none">`;
+      }
+      return `<div style="margin-bottom:18px">${label}${input}</div>`;
+    }).join('');
+
+    return `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(name)}</title><style>*{box-sizing:border-box;margin:0;padding:0}body{background:#0c0c10;color:#e8e8f0;font-family:'Inter',sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:40px 20px}@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');input:focus,textarea:focus,select:focus{border-color:#6c63ff !important;box-shadow:0 0 0 3px rgba(108,99,255,0.12) !important;outline:none}</style></head>
+    <body><div style="width:100%;max-width:480px"><div style="margin-bottom:32px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:20px"><div style="width:28px;height:28px;background:#6c63ff;border-radius:6px;display:flex;align-items:center;justify-content:center;font-family:monospace;font-size:12px;color:#fff">F/</div><span style="font-family:monospace;font-size:13px">FormFlow</span></div><h1 style="font-size:24px;font-weight:600;margin-bottom:6px">${esc(name)}</h1><p style="font-size:13px;color:#6b6b80">Fill out the form below.</p></div>
+    <div style="background:#13131a;border:1px solid #1e1e2e;border-radius:12px;padding:28px">${fieldsHtml}<button type="submit" style="width:100%;background:#6c63ff;color:#fff;border:none;border-radius:8px;padding:12px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;margin-top:8px;box-shadow:0 0 16px rgba(108,99,255,0.3)">Submit</button></div>
+    <p style="text-align:center;font-size:11px;color:#6b6b80;margin-top:20px">Powered by <strong style="color:#6c63ff">FormFlow</strong></p></div></body></html>`;
+  }
+
+  // ── Sync form name to canvas title ──
+  document.getElementById('form-name-input').addEventListener('input', function() {
+    document.getElementById('canvas-title').textContent = this.value || 'Untitled Form';
+  });
+
+  function esc(s) {
+    return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  function toast(msg) {
+    const t = document.getElementById('toast');
+    document.getElementById('toast-msg').textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2500);
+  }
+
+  init();
+</script>
+</body>
+</html>
