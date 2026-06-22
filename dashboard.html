@@ -716,7 +716,7 @@
 
   async function copyEndpoint(key, e) {
     e.stopPropagation();
-    const url = `https://bbpmpnvuhvaemxfctcbu.supabase.co/functions/v1/handle-submission/${key}`;
+    const url = `https://muktarauwal.github.io/Form/submit.html?key=${key}`;
     await navigator.clipboard.writeText(url);
     toast('Endpoint URL copied!');
   }

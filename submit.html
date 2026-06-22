@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FormFlow — Submitting…</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@300;400;500;600&display=swap');
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0c0c10; --surface: #13131a; --border: #1e1e2e;
+    --accent: #6c63ff; --accent-glow: rgba(108,99,255,0.25);
+    --text: #e8e8f0; --muted: #6b6b80;
+    --success: #34d399; --error: #f87171;
+  }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: 'Inter', sans-serif;
+    min-height: 100vh; display: flex;
+    align-items: center; justify-content: center;
+    padding: 20px;
+  }
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(108,99,255,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(108,99,255,0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 40px 32px;
+    max-width: 400px;
+    width: 100%;
+    text-align: center;
+    position: relative;
+  }
+  .logo {
+    display: inline-flex; align-items: center; gap: 8px;
+    margin-bottom: 32px;
+  }
+  .logo-icon {
+    width: 28px; height: 28px;
+    background: var(--accent); border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'DM Mono', monospace; font-size: 12px; color: #fff;
+    box-shadow: 0 0 12px var(--accent-glow);
+  }
+  .logo-text { font-family: 'DM Mono', monospace; font-size: 14px; }
+
+  .status-icon {
+    width: 64px; height: 64px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 28px; margin: 0 auto 20px;
+  }
+  .status-icon.loading {
+    background: var(--accent-glow);
+    border: 2px solid var(--accent);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  .status-icon.success { background: rgba(52,211,153,0.15); border: 2px solid var(--success); }
+  .status-icon.error { background: rgba(248,113,113,0.1); border: 2px solid var(--error); }
+
+  @keyframes pulse { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:0.6; transform:scale(0.95); } }
+
+  .status-title { font-size: 20px; font-weight: 600; margin-bottom: 8px; }
+  .status-sub { font-size: 13px; color: var(--muted); line-height: 1.6; }
+
+  .redirect-bar {
+    margin-top: 24px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 12px;
+    color: var(--muted);
+    display: none;
+  }
+  .redirect-bar.show { display: block; }
+  .countdown { color: var(--accent); font-family: 'DM Mono', monospace; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 10px 20px; border-radius: 8px;
+    font-size: 13px; font-weight: 500; cursor: pointer;
+    border: none; font-family: 'Inter', sans-serif;
+    margin-top: 20px; text-decoration: none;
+    transition: opacity 0.15s;
+  }
+  .btn:hover { opacity: 0.85; }
+  .btn-primary { background: var(--accent); color: #fff; box-shadow: 0 0 14px var(--accent-glow); }
+  .btn-ghost { background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">
+    <div class="logo-icon">F/</div>
+    <span class="logo-text">FormFlow</span>
+  </div>
+
+  <div id="state-loading">
+    <div class="status-icon loading">⟳</div>
+    <div class="status-title">Saving your response…</div>
+    <div class="status-sub">Please wait a moment.</div>
+  </div>
+
+  <div id="state-success" style="display:none">
+    <div class="status-icon success">✓</div>
+    <div class="status-title">Submitted!</div>
+    <div class="status-sub">Your response has been received successfully.</div>
+    <div class="redirect-bar" id="redirect-bar">
+      Redirecting in <span class="countdown" id="countdown">3</span>s…
+    </div>
+    <a href="#" id="back-link" class="btn btn-ghost" style="display:none">← Go back</a>
+  </div>
+
+  <div id="state-error" style="display:none">
+    <div class="status-icon error">✕</div>
+    <div class="status-title">Something went wrong</div>
+    <div class="status-sub" id="error-msg">Could not save your submission. Please try again.</div>
+    <button class="btn btn-primary" onclick="history.back()">← Try again</button>
+  </div>
+</div>
+
+<script>
+  const SUPABASE_URL = 'https://bbpmpnvuhvaemxfctcbu.supabase.co';
+  const SUPABASE_ANON_KEY = 'sb_publishable_H1l-nrYrioSg4bh9Gc5_mQ_zF8Zw6oy';
+  const { createClient } = supabase;
+  const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  async function handleSubmission() {
+    // Get endpoint key from URL: /submit.html?key=xxx
+    const params = new URLSearchParams(window.location.search);
+    const endpointKey = params.get('key');
+    const redirectTo = params.get('_redirect') || null;
+
+    // Collect all other query params as form data
+    const data = {};
+    for (const [k, v] of params.entries()) {
+      if (k !== 'key' && k !== '_redirect') data[k] = v;
+    }
+
+    if (!endpointKey) {
+      showError('No form endpoint key provided.');
+      return;
+    }
+
+    // Look up form by endpoint key
+    const { data: form, error: formErr } = await sb
+      .from('forms')
+      .select('id')
+      .eq('endpoint_key', endpointKey)
+      .single();
+
+    if (formErr || !form) {
+      showError('Form not found. Check the endpoint key.');
+      return;
+    }
+
+    // Save submission
+    const { error: subErr } = await sb.from('submissions').insert({
+      form_id: form.id,
+      data,
+      user_agent: navigator.userAgent,
+    });
+
+    if (subErr) {
+      showError('Failed to save: ' + subErr.message);
+      return;
+    }
+
+    showSuccess(redirectTo);
+  }
+
+  function showSuccess(redirectTo) {
+    document.getElementById('state-loading').style.display = 'none';
+    document.getElementById('state-success').style.display = 'block';
+
+    if (redirectTo) {
+      const bar = document.getElementById('redirect-bar');
+      bar.classList.add('show');
+      let n = 3;
+      document.getElementById('countdown').textContent = n;
+      const timer = setInterval(() => {
+        n--;
+        document.getElementById('countdown').textContent = n;
+        if (n <= 0) { clearInterval(timer); window.location.href = redirectTo; }
+      }, 1000);
+    } else {
+      const backLink = document.getElementById('back-link');
+      backLink.style.display = 'inline-flex';
+      backLink.href = document.referrer || '#';
+      backLink.onclick = (e) => { e.preventDefault(); history.back(); };
+    }
+  }
+
+  function showError(msg) {
+    document.getElementById('state-loading').style.display = 'none';
+    document.getElementById('state-error').style.display = 'block';
+    document.getElementById('error-msg').textContent = msg;
+  }
+
+  handleSubmission();
+</script>
+</body>
+</html>
